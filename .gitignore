@@ -1,0 +1,14 @@
+# Binaries
+/bin/
+/build/
+*.exe
+*.out
+*.dll
+
+# Go modules cache
+vendor/
+
+# IDE
+.vscode/
+.idea/
+.env
