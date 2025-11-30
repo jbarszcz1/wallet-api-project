@@ -1,5 +1,5 @@
 # Etap 1
-FROM golang:1.22 AS builder
+FROM golang:1.24 AS builder
 
 WORKDIR /app
 
