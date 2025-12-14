@@ -32,14 +32,45 @@ func (r *Resolver) Transfer(ctx context.Context, fromAddress string, toAddress s
 	var finalBalance int64
 
 	err := r.DB.Transaction(func(tx *gorm.DB) error {
-		var fromWallet models.Wallet
+		// DEADLOCK FIX: Always lock wallets in alphabetical order
+		// This prevents circular wait conditions
+		firstAddr, secondAddr := fromAddress, toAddress
+		if fromAddress > toAddress {
+			firstAddr, secondAddr = toAddress, fromAddress
+		}
+
+		// Lock wallets in consistent order
+		var firstWallet, secondWallet models.Wallet
+
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("address = ?", fromAddress).
-			First(&fromWallet).Error; err != nil {
+			Where("address = ?", firstAddr).
+			First(&firstWallet).Error; err != nil {
 			if err == gorm.ErrRecordNotFound {
-				return fmt.Errorf("insufficient balance")
+				if firstAddr == fromAddress {
+					return fmt.Errorf("insufficient balance")
+				}
+			} else {
+				return err
 			}
-			return err
+		}
+
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("address = ?", secondAddr).
+			First(&secondWallet).Error; err != nil {
+			if err == gorm.ErrRecordNotFound {
+				if secondAddr == fromAddress {
+					return fmt.Errorf("insufficient balance")
+				}
+			} else {
+				return err
+			}
+		}
+
+		var fromWallet models.Wallet
+		if firstAddr == fromAddress {
+			fromWallet = firstWallet
+		} else {
+			fromWallet = secondWallet
 		}
 
 		if fromWallet.Balance < amount {
@@ -51,20 +82,17 @@ func (r *Resolver) Transfer(ctx context.Context, fromAddress string, toAddress s
 			return err
 		}
 
-		toWallet := models.Wallet{
+		toWalletUpsert := models.Wallet{
 			Address: toAddress,
 			Balance: amount,
 		}
 
-		// Clauses(clause.OnConflict{...}) creates:
-		// INSERT INTO wallets (address, balance) VALUES (...)
-		// ON CONFLICT (address) DO UPDATE SET balance = wallets.balance + EXCLUDED.balance
 		err := tx.Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "address"}},
 			DoUpdates: clause.Assignments(map[string]interface{}{
 				"balance": gorm.Expr("wallets.balance + ?", amount),
 			}),
-		}).Create(&toWallet).Error
+		}).Create(&toWalletUpsert).Error
 
 		if err != nil {
 			return err

@@ -206,7 +206,7 @@ func TestConcurrentTransfers(t *testing.T) {
 	}
 }
 
-// TestDeadlock - tests deadlock scenario (X→Y and Y→X simultaneously)
+// TestDeadlock - tests deadlock scenario
 func TestDeadlock(t *testing.T) {
 	db := setupTestDB(t)
 	resolver := &Resolver{DB: db}
@@ -238,14 +238,14 @@ func TestDeadlock(t *testing.T) {
 		errorsMu := sync.Mutex{}
 		errors := []error{}
 
-		// Create circular transfers: A→B, B→C, C→D, D→A (increases deadlock chance)
+		// Create circular transfers: A→B, B→C, C→D, D→A
 		transfers := []struct{ from, to string }{
 			{wallets[0], wallets[1]}, // A → B
 			{wallets[1], wallets[2]}, // B → C
 			{wallets[2], wallets[3]}, // C → D
-			{wallets[3], wallets[0]}, // D → A (creates cycle!)
-			{wallets[1], wallets[0]}, // B → A (reverse)
-			{wallets[2], wallets[1]}, // C → B (reverse)
+			{wallets[3], wallets[0]}, // D → A
+			{wallets[1], wallets[0]}, // B → A
+			{wallets[2], wallets[1]}, // C → B
 		}
 
 		for _, transfer := range transfers {
@@ -285,7 +285,7 @@ func TestDeadlock(t *testing.T) {
 		t.Logf("Deadlocks occurred: %d/%d (%.1f%%)", deadlockCount, totalIterations,
 			float64(deadlockCount)/float64(totalIterations)*100)
 	} else {
-		t.Logf("No deadlocks detected in %d iterations (but they can still occur in production!)",
+		t.Logf("No deadlocks detected in %d iterations",
 			totalIterations)
 	}
 }
@@ -299,7 +299,6 @@ func TestConcurrentTransfersToNewWallet(t *testing.T) {
 	// Run test multiple times to catch race condition
 	for iteration := 0; iteration < 10; iteration++ {
 		t.Run(fmt.Sprintf("Iteration_%d", iteration), func(t *testing.T) {
-			// Create unique addresses for this iteration
 			wallet1 := fmt.Sprintf("0x1111111111111111111111111111111111111%03d", iteration)
 			wallet2 := fmt.Sprintf("0x2222222222222222222222222222222222222%03d", iteration)
 			wallet3 := fmt.Sprintf("0x3333333333333333333333333333333333333%03d", iteration)
@@ -313,7 +312,6 @@ func TestConcurrentTransfersToNewWallet(t *testing.T) {
 			barrier := make(chan struct{})
 			results := make([]error, 3)
 
-			// Transfer 1: wallet1 → newWallet (100)
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -326,7 +324,6 @@ func TestConcurrentTransfersToNewWallet(t *testing.T) {
 				}
 			}()
 
-			// Transfer 2: wallet2 → newWallet (200) - simultaneously!
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -339,7 +336,6 @@ func TestConcurrentTransfersToNewWallet(t *testing.T) {
 				}
 			}()
 
-			// Transfer 3: wallet3 → newWallet (300) - simultaneously!
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -356,7 +352,6 @@ func TestConcurrentTransfersToNewWallet(t *testing.T) {
 			close(barrier)
 			wg.Wait()
 
-			// Check results
 			successCount := 0
 			failCount := 0
 			for i, err := range results {
@@ -372,19 +367,17 @@ func TestConcurrentTransfersToNewWallet(t *testing.T) {
 				}
 			}
 
-			// All 3 should succeed
 			if successCount != 3 {
 				t.Errorf("Expected all 3 transfers to succeed, but only %d succeeded", successCount)
 			}
 
-			// Check final balance of new wallet
 			var finalNewWallet models.Wallet
 			if err := db.Where("address = ?", newWallet).First(&finalNewWallet).Error; err != nil {
 				t.Errorf("New wallet was not created: %v", err)
 				return
 			}
 
-			expectedBalance := int64(600) // 100 + 200 + 300
+			expectedBalance := int64(600)
 			if finalNewWallet.Balance != expectedBalance {
 				t.Errorf("New wallet balance should be %d, got %d (missed %d tokens!)",
 					expectedBalance, finalNewWallet.Balance, expectedBalance-finalNewWallet.Balance)
