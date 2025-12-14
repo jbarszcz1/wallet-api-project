@@ -50,26 +50,24 @@ func (r *Resolver) Transfer(ctx context.Context, fromAddress string, toAddress s
 		if err := tx.Save(&fromWallet).Error; err != nil {
 			return err
 		}
-		var toWallet models.Wallet
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("address = ?", toAddress).
-			First(&toWallet).Error
 
-		if err == gorm.ErrRecordNotFound {
-			toWallet = models.Wallet{
-				Address: toAddress,
-				Balance: amount,
-			}
-			if err := tx.Create(&toWallet).Error; err != nil {
-				return err
-			}
-		} else if err != nil {
+		toWallet := models.Wallet{
+			Address: toAddress,
+			Balance: amount,
+		}
+
+		// Clauses(clause.OnConflict{...}) creates:
+		// INSERT INTO wallets (address, balance) VALUES (...)
+		// ON CONFLICT (address) DO UPDATE SET balance = wallets.balance + EXCLUDED.balance
+		err := tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "address"}},
+			DoUpdates: clause.Assignments(map[string]interface{}{
+				"balance": gorm.Expr("wallets.balance + ?", amount),
+			}),
+		}).Create(&toWallet).Error
+
+		if err != nil {
 			return err
-		} else {
-			toWallet.Balance += amount
-			if err := tx.Save(&toWallet).Error; err != nil {
-				return err
-			}
 		}
 
 		finalBalance = fromWallet.Balance
