@@ -1,62 +1,66 @@
 # BTP Token Transfer API
 
-GraphQL API do transferowania tokenów BTP pomiędzy portfelami, zbudowane w Go z wykorzystaniem PostgreSQL.
+GraphQL API for transferring BTP tokens between wallets, built with Go and PostgreSQL.
 
-##  Wymagania
+## 📋 Requirements
 
-- **Go 1.22.5** lub nowszy
-- **Docker** i **Docker Compose**
+- **Go 1.22.5** or newer
+- **Docker** and **Docker Compose**
 
+## 🚀 Installation and Setup
 
-##  Instalacja i uruchomienie
-
-### 1. Sklonuj projekt
+### 1. Clone the project
 
 ```bash
 git clone <repository-url>
 cd wallet-api-project
 ```
 
-### 2. Utwórz plik `.env`
+### 2. Create `.env` file
 
-W głównym katalogu projektu utwórz plik `.env` z następującą zawartością:
+Create a `.env` file in the project root directory with the following content:
 
 ```env
+# Production database
 DB_HOST=postgres
 DB_PORT=5432
 DB_USER=postgres
 DB_PASSWORD=postgres
 DB_NAME=wallet_api
+
+# Test database
+DB_TEST_HOST=localhost
+DB_TEST_PORT=5433
+DB_TEST_USER=postgres
+DB_TEST_PASSWORD=postgres
+DB_TEST_NAME=wallet_api_test
 ```
 
-### 3. Zainstaluj zależności Go
+### 3. Install Go dependencies
 
 ```bash
 go mod download
 go mod tidy
 ```
 
-### 4. Uruchom aplikację
+### 4. Start the application
 
 ```bash
 docker compose up -d
 ```
 
-Poczekaj kilka sekund, aż PostgreSQL będzie gotowy.
+Wait a few seconds for PostgreSQL to be ready. The application will start on port `8080`.
 
-Aplikacja uruchomi się na porcie `8080`.
+### 5. Open GraphiQL Playground
 
-
-### 5. Otwórz GraphiQL Playground
-
-Przejdź do przeglądarki i otwórz:
+Open your browser and navigate to:
 ```
 http://localhost:8080/graphql
 ```
 
-## Przykłady użycia API
+## 📝 API Usage Examples
 
-### Transfer tokenów (sukces)
+### Successful token transfer
 
 ```graphql
 mutation {
@@ -71,7 +75,7 @@ mutation {
 }
 ```
 
-**Odpowiedź:**
+**Response:**
 ```json
 {
   "data": {
@@ -83,7 +87,7 @@ mutation {
 }
 ```
 
-### Transfer tokenów (niewystarczające środki)
+### Transfer with insufficient balance
 
 ```graphql
 mutation {
@@ -98,7 +102,7 @@ mutation {
 }
 ```
 
-**Odpowiedź:**
+**Response:**
 ```json
 {
   "data": {
@@ -110,7 +114,7 @@ mutation {
 }
 ```
 
-### Sprawdzenie salda portfela
+### Check wallet balance
 
 ```graphql
 query {
@@ -121,7 +125,7 @@ query {
 }
 ```
 
-**Odpowiedź:**
+**Response:**
 ```json
 {
   "data": {
@@ -133,104 +137,137 @@ query {
 }
 ```
 
-## Uruchamianie testów
+## 🧪 Running Tests
 
-### Uruchom wszystkie testy(Po uruchomieniu aplikacji)
+### Run all tests (after starting the application)
 
 ```bash
 cd handlers
 go test
 ```
 
-**Oczekiwany wynik:**
+**Expected output:**
 ```
 PASS
-ok      wallet-api/handlers     0.5s
+ok      wallet-api/handlers     0.7s
 ```
 
-### Uruchom testy z szczegółami
+### Run tests with verbose output
 
 ```bash
 go test -v
 ```
 
-### Uruchom konkretny test
+### Run specific test
 
 ```bash
 go test -v -run TestRaceCondition
 ```
 
-### Dostępne testy
+### Available Tests
 
-1. **TestBasicTransfer** - podstawowe testy transferu
-   - Sukces transferu
-   - Niewystarczające saldo
+1. **TestBasicTransfer** - Basic transfer functionality
+   - Successful transfer
+   - Insufficient balance error
 
-2. **TestRaceCondition** - test race conditions (główny test z wymagań)
-   - Portfel z 10 tokenami
-   - 3 jednoczesne transfery: +1, -4, -7 tokenów
-   - Sprawdza czy balans nigdy nie jest ujemny
+2. **TestRaceCondition** - Race condition test (main requirement test)
+   - Wallet with 10 tokens
+   - 3 simultaneous transfers: +1, -4, -7 tokens
+   - Verifies balance never goes negative
 
-3. **TestConcurrentTransfers** - test obciążeniowy
-   - 50 jednoczesnych transferów
-   - Weryfikuje poprawność sumy końcowej
+3. **TestConcurrentTransfers** - Load test
+   - 50 concurrent transfers
+   - Verifies final balance accuracy
 
-## Struktura projektu
+4. **TestDeadlock** - Deadlock detection test
+   - Tests circular transfers (A→B, B→C, C→D, D→A)
+   - Runs 20 iterations to detect potential deadlocks
+   - Verifies alphabetical locking prevents deadlocks
+
+5. **TestConcurrentTransfersToNewWallet** - Concurrent inserts test
+   - 3 simultaneous transfers to the same new wallet
+   - Runs 10 iterations to detect race conditions
+   - Verifies UPSERT handles concurrent wallet creation
+
+## 🛠️ Project Structure
 
 ```
 wallet-api-project/
 ├── config/
-│   └── config.go           # Konfiguracja aplikacji
+│   └── config.go           # Application configuration
 ├── handlers/
-│   ├── wallet_handlers.go  # Handlery GraphQL
-│   └── wallet_handlers_test.go # Testy
+│   ├── wallet_handlers.go  # GraphQL handlers
+│   └── wallet_handlers_test.go # Tests
 ├── models/
-│   └── wallet.go           # Model portfela
+│   └── wallet.go           # Wallet model
 ├── schema/
-│   └── schema.go           # Schemat GraphQL
+│   └── schema.go           # GraphQL schema
 ├── utils/
-│   └── db.go               # Połączenie z bazą danych
-├── .env                    # Zmienne środowiskowe
+│   └── db.go               # Database connection
+├── .env                    # Environment variables
 ├── .gitignore
-├── docker-compose.yml      # Konfiguracja Docker
+├── docker-compose.yml      # Docker configuration
 ├── Dockerfile
 ├── go.mod
 ├── go.sum
-├── main.go                 # Punkt wejścia aplikacji
+├── init.sql                # Database initialization script
+├── main.go                 # Application entry point
 └── README.md
 ```
 
-##  Zatrzymanie aplikacji
+## 🔧 Stopping the Application
 
-
-
-### Zatrzymaj aplikację
+### Stop the application
 
 ```bash
 docker compose down
 ```
 
-### Usuń dane bazy danych (reset)
+### Remove database data (reset)
 
 ```bash
 docker compose down -v
 ```
 
-## Funkcjonalności
+## ✨ Features
 
-- ✅ Transfer tokenów BTP między portfelami
-- ✅ Automatyczne tworzenie nowych portfeli przy pierwszym transferze
-- ✅ Ochrona przed ujemnym saldem
-- ✅ Obsługa race conditions przy jednoczesnych transferach
-- ✅ Walidacja kwot i adresów
-- ✅ GraphiQL Playground do testowania API
-- ✅ Inicjalny portfel z 1,000,000 BTP tokenów
+- ✅ Transfer BTP tokens between wallets
+- ✅ Automatic wallet creation on first transfer
+- ✅ Negative balance prevention
+- ✅ Race condition handling for concurrent transfers
+- ✅ Amount and address validation
+- ✅ GraphiQL Playground for API testing
+- ✅ Initial wallet with 1,000,000 BTP tokens
+- ✅ Deadlock prevention using alphabetical lock ordering
+- ✅ UPSERT mechanism for concurrent wallet creation
 
-##  Bezpieczeństwo
+##  Security & Concurrency
 
-Aplikacja wykorzystuje transakcje PostgreSQL z `SELECT FOR UPDATE` do zapewnienia:
-- Atomowości operacji
-- Ochrony przed race conditions
-- Serialowalności jednoczesnych transferów
-- Niemożności uzyskania ujemnego salda
+The application uses PostgreSQL transactions with advanced concurrency control:
+
+### Race Condition Prevention
+- **SELECT FOR UPDATE** with alphabetical lock ordering prevents deadlocks
+- Locks are always acquired in consistent order (alphabetically by address)
+- Prevents circular wait conditions in bidirectional transfers (A→B and B→A)
+
+### Concurrent Wallet Creation
+- **UPSERT (ON CONFLICT)** handles multiple simultaneous transfers to new wallets
+- Eliminates duplicate key constraint violations
+- Ensures no tokens are lost during concurrent operations
+
+### Guarantees
+- ✅ Atomicity of operations
+- ✅ Protection against race conditions
+- ✅ Serializability of concurrent transfers
+- ✅ Impossible to achieve negative balance
+- ✅ No deadlocks in bidirectional transfers
+- ✅ Safe concurrent wallet creation
+
+## Technologies
+
+- **Go 1.22.5** - Programming language
+- **GraphQL** - API query language
+- **PostgreSQL 14** - Database
+- **GORM** - ORM for Go
+- **Docker** - Containerization
 
