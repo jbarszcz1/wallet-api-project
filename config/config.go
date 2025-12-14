@@ -28,3 +28,22 @@ func LoadConfig() (*Config, error) {
 
 	return config, nil
 }
+
+func LoadTestConfig() (*Config, error) {
+	config := &Config{
+		DBHost:     getEnvOrDefault("DB_TEST_HOST", "localhost"),
+		DBPort:     getEnvOrDefault("DB_TEST_PORT", "5433"),
+		DBUser:     getEnvOrDefault("DB_TEST_USER", "postgres"),
+		DBPassword: getEnvOrDefault("DB_TEST_PASSWORD", "postgres"),
+		DBName:     getEnvOrDefault("DB_TEST_NAME", "wallet_api_test"),
+	}
+
+	return config, nil
+}
+
+func getEnvOrDefault(key, defaultValue string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return defaultValue
+}
