@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS wallets (
+    address VARCHAR(42) PRIMARY KEY,
+    balance BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT balance_non_negative CHECK (balance >= 0)
+);
+
+INSERT INTO wallets (address, balance)
+VALUES ('0x0000000000000000000000000000000000000000', 1000000)
+ON CONFLICT (address) DO NOTHING;
