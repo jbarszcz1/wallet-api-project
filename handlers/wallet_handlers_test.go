@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"wallet-api/config"
 	"wallet-api/models"
 
 	"gorm.io/driver/postgres"
@@ -13,36 +14,17 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// setupTestDB creates a test database connection
 func setupTestDB(t *testing.T) *gorm.DB {
-	defaultDSN := "host=localhost port=5432 user=postgres password=postgres dbname=postgres sslmode=disable"
-	defaultDB, err := gorm.Open(postgres.Open(defaultDSN), &gorm.Config{})
+	cfg, err := config.LoadTestConfig()
 	if err != nil {
-		t.Fatalf("Failed to connect to default database: %v", err)
-	}
-	sqlDB, err := defaultDB.DB()
-	if err != nil {
-		t.Fatalf("Failed to get database instance: %v", err)
-	}
-	var exists bool
-	err = sqlDB.QueryRow("SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname = 'wallet_api_test')").Scan(&exists)
-	if err != nil {
-		t.Fatalf("Failed to check if test database exists: %v", err)
+		t.Fatalf("Failed to load test config: %v", err)
 	}
 
-	if !exists {
-		_, err = sqlDB.Exec("CREATE DATABASE wallet_api_test")
-		if err != nil {
-			t.Fatalf("Failed to create test database: %v", err)
-		}
-		t.Log("Created test database: wallet_api_test")
-	}
+	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=disable",
+		cfg.DBHost, cfg.DBPort, cfg.DBUser, cfg.DBPassword, cfg.DBName)
 
-	sqlDB.Close()
-
-	testDSN := "host=localhost port=5432 user=postgres password=postgres dbname=wallet_api_test sslmode=disable"
-	db, err := gorm.Open(postgres.Open(testDSN), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Silent), // Wyłączone logi GORM
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {
 		t.Fatalf("Failed to connect to test database: %v", err)
@@ -74,13 +56,13 @@ func TestBasicTransfer(t *testing.T) {
 			100)
 
 		if err != nil {
-			t.Fatalf("Błąd transferu: %v", err)
+			t.Fatalf("Transfer error: %v", err)
 		}
 		if resp.Error != nil {
-			t.Fatalf("Transfer zwrócił błąd: %s", *resp.Error)
+			t.Fatalf("Transfer returned error: %s", *resp.Error)
 		}
 		if resp.Balance != 900 {
-			t.Errorf("Oczekiwano balansu 900, otrzymano %d", resp.Balance)
+			t.Errorf("Expected balance 900, got %d", resp.Balance)
 		}
 	})
 
@@ -91,13 +73,13 @@ func TestBasicTransfer(t *testing.T) {
 			2000)
 
 		if err != nil {
-			t.Fatalf("Błąd transferu: %v", err)
+			t.Fatalf("Transfer error: %v", err)
 		}
 		if resp.Error == nil {
-			t.Fatal("Oczekiwano błędu 'insufficient balance'")
+			t.Fatal("Expected 'insufficient balance' error")
 		}
 		if *resp.Error != "insufficient balance" {
-			t.Errorf("Oczekiwano 'insufficient balance', otrzymano: %s", *resp.Error)
+			t.Errorf("Expected 'insufficient balance', got: %s", *resp.Error)
 		}
 	})
 }
@@ -107,76 +89,72 @@ func TestRaceCondition(t *testing.T) {
 	resolver := &Resolver{DB: db}
 	ctx := context.Background()
 
-	testWallet := "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"   // portfel testowy z 10 tokenami
-	sourceWallet := "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" // skąd przyjdzie +1
-	target1 := "0xCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"      // gdzie pójdzie -4
-	target2 := "0xDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"      // gdzie pójdzie -7
+	testWallet := "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	sourceWallet := "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+	target1 := "0xCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
+	target2 := "0xDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
 
 	db.Create(&models.Wallet{Address: testWallet, Balance: 10})
 	db.Create(&models.Wallet{Address: sourceWallet, Balance: 100})
 
-	// Uruchom 3 jednoczesne transfery
 	var wg sync.WaitGroup
-	barrier := make(chan struct{}) // bariera do synchronizacji startu
+	barrier := make(chan struct{})
 
 	results := make([]string, 3)
 
-	// Transfer 1: +1 token
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		<-barrier
 		resp, _ := resolver.Transfer(ctx, sourceWallet, testWallet, 1)
 		if resp.Error == nil {
-			results[0] = " +1 ACCEPTED"
+			results[0] = "+1 ACCEPTED"
 		} else {
-			results[0] = " +1 REJECTED"
+			results[0] = "+1 REJECTED"
 		}
 	}()
 
-	// Transfer 2: -4 tokeny
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		<-barrier
 		resp, _ := resolver.Transfer(ctx, testWallet, target1, 4)
 		if resp.Error == nil {
-			results[1] = " -4 ACCEPTED"
+			results[1] = "-4 ACCEPTED"
 		} else {
-			results[1] = " -4 REJECTED"
+			results[1] = "-4 REJECTED"
 		}
 	}()
 
-	// Transfer 3: -7 tokenów
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		<-barrier
 		resp, _ := resolver.Transfer(ctx, testWallet, target2, 7)
 		if resp.Error == nil {
-			results[2] = " -7 ACCEPTED"
+			results[2] = "-7 ACCEPTED"
 		} else {
-			results[2] = " -7 REJECTED"
+			results[2] = "-7 REJECTED"
 		}
 	}()
 
 	time.Sleep(50 * time.Millisecond)
-	close(barrier) // wystartuj wszystkie jednocześnie
+	close(barrier)
 	wg.Wait()
 
 	var finalWallet models.Wallet
 	db.Where("address = ?", testWallet).First(&finalWallet)
 
-	t.Logf("Wyniki:")
+	t.Logf("Results:")
 	t.Logf("  %s", results[0])
 	t.Logf("  %s", results[1])
 	t.Logf("  %s", results[2])
-	t.Logf("Końcowy balans: %d", finalWallet.Balance)
+	t.Logf("Final balance: %d", finalWallet.Balance)
 
 	if finalWallet.Balance < 0 {
-		t.Fatalf(" BŁĄD: Balans jest ujemny: %d", finalWallet.Balance)
+		t.Fatalf("ERROR: Balance is negative: %d", finalWallet.Balance)
 	}
-	t.Logf(" Balans nie jest ujemny")
+	t.Logf("Balance is non-negative")
 }
 
 func TestConcurrentTransfers(t *testing.T) {
@@ -215,15 +193,15 @@ func TestConcurrentTransfers(t *testing.T) {
 
 	expectedBalance := 10000 - (int64(successCount) * amount)
 
-	t.Logf("Początkowy balans: 10000")
-	t.Logf("Udane transfery: %d", successCount)
-	t.Logf("Końcowy balans: %d", finalWallet.Balance)
-	t.Logf("Oczekiwany balans: %d", expectedBalance)
+	t.Logf("Initial balance: 10000")
+	t.Logf("Successful transfers: %d", successCount)
+	t.Logf("Final balance: %d", finalWallet.Balance)
+	t.Logf("Expected balance: %d", expectedBalance)
 
 	if finalWallet.Balance != expectedBalance {
-		t.Errorf("Niezgodność balansu! Oczekiwano %d, otrzymano %d", expectedBalance, finalWallet.Balance)
+		t.Errorf("Balance mismatch! Expected %d, got %d", expectedBalance, finalWallet.Balance)
 	}
 	if finalWallet.Balance < 0 {
-		t.Errorf("Balans jest ujemny: %d", finalWallet.Balance)
+		t.Errorf("Balance is negative: %d", finalWallet.Balance)
 	}
 }
